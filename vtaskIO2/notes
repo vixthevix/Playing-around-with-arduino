@@ -1,0 +1,11 @@
+This will be probably the last bare minimum arduino program for a while maybe.
+After this, I except you, Victor, to lock in and learn electrical engineering. if you cant do that, you suck :p.
+
+This is a copy of the morse code task, except the input will be peak (over usb).
+
+this task will be split in 2: the arduino code, which takes in a byte string, processes it (does the blinking morse
+code), and then returns the morse code as a string (with - and . characters)
+
+and the linux code, which gets user input, transfers to the arduino, and waits for the output morse code and prints it.
+
+no stalling just GO
