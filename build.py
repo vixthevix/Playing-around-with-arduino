@@ -43,12 +43,12 @@ def compile_file(source_path):
     object_files.append(str(obj_path))
     
     # Base command
-    cmd = ["avr-gcc", f"-mmcu={MCU}", "-c", "-o", str(obj_path), str(source_path)]
+    cmd = ["avr-gcc", f"-mmcu={MCU}", "-Os", "-c", "-o", str(obj_path), str(source_path)]
     
     # Add specific flags based on file type
     if source_path.suffix == ".c":
         # C files need optimization and clock definition
-        cmd[1:1] = ["-Os", f"-DF_CPU={F_CPU}"]
+        cmd[1:1] = [f"-DF_CPU={F_CPU}"]
     elif source_path.suffix == ".s":
         # Assembly files usually just need the MCU
         pass

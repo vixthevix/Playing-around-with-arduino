@@ -1,4 +1,4 @@
-#include "../vkernel.h"
+#include "../vkernel/vkernel.h"
 
 int main(void) 
 {
@@ -8,9 +8,9 @@ int main(void)
 	
 	*sreg = 0;
 
-	*ddrb = 0x0f; //this sets bits 0-3 in PORTB to output mode
+	*ddrb = 0xff; //this sets bits 0-3 in PORTB to output mode
 	
-	*portb = 0b1101; //set these LEDS on and off
+	*portb = 0xff; //set these LEDS on and off
 	
 	while (1) {}
 

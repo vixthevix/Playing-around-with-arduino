@@ -1,0 +1,23 @@
+How will we do proper async? Well I don't know but I do know that scheduling would be fire
+
+(We will use program and function here interchangeably)
+
+two ways to go about this, non-preemptive (boring, waits for programs to yield, no different really than having functions execute one after another) and preemptive (chad, forcibly stops function execution to allow others to work).
+
+A simple preemptive scheduler we can use (from OSC) is called Round-Robin. It comes in pre and non-pre versions, but we will be looking at pre.
+
+With this algorithm, we specifiy a time quantum called the splice. this is the maximum allowed time a program is given to run at any point. A program is stopped and saved once it has either finished executing or it has reached this splice.
+
+programs are also kept tabbed in a circular queue, with a front and back pointer to allow for stuff to happen.
+
+We will use the timer0 interrupt to track time taken. pointers will be used to track the current program being executed.
+
+Furthermore, much like in multithreading, each function will need its own stack (created ourselves). this is where things like registers and stack pointers are saved when switching functions.
+
+furthermore, we use a struct to store metadata about the program, including the status of its local SP.
+when a task is first initialised, we must add in fake data to the stack (also updating the local SP) so that
+we get no buffer underflows or undefined behaviour (stack grows up to down).
+
+after that, everything should be good?
+
+
