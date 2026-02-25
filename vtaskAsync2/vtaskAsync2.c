@@ -49,16 +49,21 @@ byte* fnInfoSpInit(byte* sp, taskFn fn) {
     //the CPU SP stuff reads the bottom of the stack in a specific order when pushing or popping data.
     //
     // BOTTOM ---
-    // SREG
     // GPRs
+    // SREG
+    // R0
     // PC
     // TOP ---
+
+    //the order in which we initialise our stack here matches
+    //the order of push and pop in the assembly later in the interrupt code.
+    //this is why r0 is isolated, because its needed in SREG push and pop
 
     //first, the PC. quite literally its just the first address of the function call.
     //type casting needed to get the address, as well as bit shifting to get high and low bytes.
     //stack stores things in reverse, so we need the low byte first then the high byte.
 
-    unsigned long fnAddr = (unsigned long) fn;
+    unsigned int fnAddr = (unsigned int) fn;
     
     //low byte
     *sp = (fnAddr & 0xff);
@@ -68,18 +73,26 @@ byte* fnInfoSpInit(byte* sp, taskFn fn) {
     *sp = (fnAddr >> 8); //shift over a full byte.
     sp--;
 
-    //second, the GPRs. They are meant to be empty so we zero them out. 
-    //the arduino has 32 GPRs.
 
-    for (int i = 0; i < 32; i++) {
+    //second, r0. this must be zeroed out
+    *sp = 0;
+    sp--;
+
+    //thirdly, SREG. In order for the function to actually be interrupted and loaded with timer0, we must allow
+    //the function to be interrupted using SREG.
+    
+    *sp = 0b10000000; //last bit enables interupts (kind of like sei function);
+    *sp--;
+
+    //finally, the GPRs. They are meant to be empty so we zero them out. 
+    //the arduino has 32 GPRs.
+    //we already zeroed out r0
+
+    for (int i = 0; i < 31; i++) {
         *sp = 0;
         sp--;
     }
 
-    //finally, SREG. In order for the function to actually be interrupted and loaded with timer0, we must allow
-    //the function to be interrupted using SREG.
-    
-    *sp = 0b10000000; //last bit enables interupts (kind of like sei function);
     //dont decrement since we are done.
 
     return sp;
@@ -179,7 +192,7 @@ const unsigned long quantum = 10; //10 milliseconds give or take
 // we need a separate function to put our C in to call from the ASM.
 
 void tick() {
-    if (!asyncTime) {
+    if (!asyncTime) { //ready to switch
         currentFnIndex++;
         if (currentFnIndex >= q.taskCount) currentFnIndex = 0;
         currentFn = &(q.tasks[currentFnIndex]);
@@ -189,7 +202,7 @@ void tick() {
     if (asyncTime >= quantum) asyncTime = 0;
 }
 
-// INTR(TIMER0_OVERFLOW) {
+
 //cannot use macro as we must ensure no extra code is added by the compiler.
 //the naked attribute ensures this.
 __attribute__((naked)) void TIMER0_OVERFLOW(void) {
@@ -201,6 +214,10 @@ __attribute__((naked)) void TIMER0_OVERFLOW(void) {
     */
     
     //step 1: save everything to the stack
+    //the reason we push r0 first is because we cannot directly push 
+    //SREG. therefore, we must push the original r0, load in
+    //SREG into r0, then push that r0 into our stack.
+    //After that the rest is normal. the reverse is true for popping.
     __asm__ __volatile__ (
         "push r0 \n\t"
         "in r0, 0x3f \n\t"   //read SREG
@@ -222,8 +239,8 @@ __attribute__((naked)) void TIMER0_OVERFLOW(void) {
     //currentfn->sp is located 2 bytes away from the start of the struct (fn pointer)
 
     __asm__ __volatile__ (
-        "lds r26, currentFn \n\t"     // Load low byte of pointer address
-        "lds r27, currentFn + 1 \n\t" // Load high byte of pointer address
+        "lds r26, currentFn \n\t"     // low byte
+        "lds r27, currentFn + 1 \n\t" // high byte
         //in AVR asm, the symbol X represents the registers r26:r27.
         //this is why its commonly used to temporarily store addresses,
         //like how we are doing here.
@@ -231,10 +248,10 @@ __attribute__((naked)) void TIMER0_OVERFLOW(void) {
         //sp offset
         "adiw r26, 2 \n\t"            
         
-        "in r0, 0x3d \n\t"            // Read Hardware SPL
-        "st X+, r0 \n\t"              // Store into struct, increment X
-        "in r0, 0x3e \n\t"            // Read Hardware SPH
-        "st X, r0 \n\t"               // Store into struct
+        "in r0, 0x3d \n\t"            // read spl
+        "st X+, r0 \n\t"              // store into struct, increase X
+        "in r0, 0x3e \n\t"            // read sph
+        "st X, r0 \n\t"               // store into struct
     );
 
     //step 3: update currentFn
@@ -248,18 +265,18 @@ __attribute__((naked)) void TIMER0_OVERFLOW(void) {
     //we must use the new currentFn's sp to update SP.
 
     __asm__ __volatile__ (
-        // Reload X from 'currentFn' (It might have changed!)
+        // reload X, currentFn may have changed
         "lds r26, currentFn \n\t"
         "lds r27, currentFn + 1 \n\t"
         
-        // Add Offset 2
+        // sp offset
         "adiw r26, 2 \n\t"
         
-        // Read Struct and Write to Hardware SP
-        "ld r0, X+ \n\t"     // Load Low Byte
-        "out 0x3d, r0 \n\t"  // Update SPL
-        "ld r0, X \n\t"      // Load High Byte
-        "out 0x3e, r0 \n\t"  // Update SPH
+        // read currentFn sp and write to SPH and SPL
+        "ld r0, X+ \n\t"     
+        "out 0x3d, r0 \n\t"  
+        "ld r0, X \n\t"      
+        "out 0x3e, r0 \n\t"  
     );
 
     //step 5: get back the top of the stack with the GPRs, SREG and other stuff
@@ -275,11 +292,11 @@ __attribute__((naked)) void TIMER0_OVERFLOW(void) {
         "pop r7 \n\t"  "pop r6 \n\t"  "pop r5 \n\t"  "pop r4 \n\t"
         "pop r3 \n\t"  "pop r2 \n\t"  "pop r1 \n\t"
         
-        "pop r0 \n\t"        // Pop saved SREG
-        "out 0x3f, r0 \n\t"  // Restore SREG
-        "pop r0 \n\t"        // Restore real R0
+        "pop r0 \n\t"        // pop SREG
+        "out 0x3f, r0 \n\t"  // store into SREG the new SREG value
+        "pop r0 \n\t"        // pop true r0
         
-        "reti \n\t"          // Return to new task
+        "reti \n\t"          // return from interrupt
     );
 
 }
@@ -298,54 +315,13 @@ unsigned long vmillis() {
 }
 
 
-
-
-/*
-EICRA sets the mode, EIMSK enables the interrupt, EIFR holds the state of the interrupt (on or off).
-use eicra and eimsk for set up, not sure if we need to use eifr
-
-with EICRA manipulate the last 4 bits. last two are for int0, front two are for int1.
-    00 - held at a low level
-    01 - on both rising and falling edges (0 -> 1 and 1 -> 0)
-    10 - falling edge
-    11 - rising edge
-
-*/
-
-// byte* eicra = (byte*) EICRA;
-// byte* eimsk = (byte*) EIMSK;
-// byte* eifr = (byte*) EIFR;
-
-// void setup_ext0() {
-//     cli();
-//     //set up eicra in dual mode
-//     *eicra = 0b00000001;
-//     *eimsk = 0b00000001;
-    
-//     sei();
-// }
-
-
-// //for now just have it sleep for a bit
-// INTR(EXT0) {
-//     *portb = 0x00;
-//     vsleep(1000); //1 second
-//     *portb = 0xff;
-//     vsleep(1000);
-// }
-
-// void callEXT0() {
-//     *portd ^= 0x04; //PD2
-// }
-
-
 //lets make some default tasks
 //give each one a stack too
 
 byte fn1Stack[TASKSTACKSIZE];
 void fn1() {
     volatile unsigned long curTime = vmillis();
-    const unsigned long limit = 500; //milliseconds
+    const unsigned long limit = 321; //milliseconds
     char on = 0;
     while (1) {
         if ((vmillis() - curTime) >= limit) {
@@ -385,8 +361,18 @@ int main() {
     fnInfoQueueAdd(&q, fn2, fn2Stack);
 
     //set up the currentFn
-    currentFn = &(q.tasks[0]);
-    currentFnIndex = 0;
+    //since the function being called right now is main,
+    //we need to make a dummy fn to make sure
+    //the stack is being set up correctly
+
+    static fnInfo dummy;
+    currentFn = &dummy;
+    currentFnIndex = 255; // the last possible value so that the next tick
+                          // puts it into the next queue value
+
+
+    // currentFn = &(q.tasks[0]);
+    // currentFnIndex = 0;
 
     *ddrb = 0xff; //output
 
